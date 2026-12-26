@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { predictLocal, predictWithOptionalHF } from './xgbEngine.js';
+import { useEffect, useState } from 'react';
+import { predictWithOptionalHF } from './xgbEngine.js';
 
-const CORE_SLIDERS = [
-  { key: 'Total_Trans_Ct', label: 'Transactions / Year', min: 10, max: 140, step: 1, fmt: (v) => `${v}` },
-  { key: 'Total_Trans_Amt', label: 'Annual Spend ($)', min: 500, max: 18500, step: 50, fmt: (v) => `$${Number(v).toLocaleString()}` },
-  { key: 'Total_Revolving_Bal', label: 'Revolving Balance ($)', min: 0, max: 2600, step: 25, fmt: (v) => `$${Number(v).toLocaleString()}` },
-  { key: 'Total_Ct_Chng_Q4_Q1', label: 'Q4 vs Q1 Tx Count Ratio', min: 0, max: 3.0, step: 0.01, fmt: (v) => Number(v).toFixed(2) },
-  { key: 'Total_Amt_Chng_Q4_Q1', label: 'Q4 vs Q1 Spend Ratio', min: 0, max: 3.0, step: 0.01, fmt: (v) => Number(v).toFixed(2) },
-  { key: 'Total_Relationship_Count', label: 'Products Held', min: 1, max: 6, step: 1, fmt: (v) => `${v}` },
-  { key: 'Months_Inactive_12_mon', label: 'Months Inactive (12m)', min: 0, max: 6, step: 1, fmt: (v) => `${v} mo` },
-  { key: 'Contacts_Count_12_mon', label: 'Service Contacts (12m)', min: 0, max: 6, step: 1, fmt: (v) => `${v}` },
+const CORE_FIELDS = [
+  { key: 'Total_Trans_Ct', label: 'Transactions (last 12 months)', hint: 'Number of card purchases', min: 0, max: 200, step: 1 },
+  { key: 'Total_Trans_Amt', label: 'Total spend ($)', hint: 'Annual spend in dollars', min: 0, max: 25000, step: 1 },
+  { key: 'Total_Revolving_Bal', label: 'Revolving balance ($)', hint: 'Unpaid balance carried month to month', min: 0, max: 3000, step: 1 },
+  { key: 'Total_Ct_Chng_Q4_Q1', label: 'Q4 vs Q1 transaction ratio', hint: 'Below 1 means fewer swipes late in the year', min: 0, max: 4, step: 0.01 },
+  { key: 'Total_Amt_Chng_Q4_Q1', label: 'Q4 vs Q1 spend ratio', hint: 'Below 1 means lower spend late in the year', min: 0, max: 4, step: 0.01 },
+  { key: 'Total_Relationship_Count', label: 'Bank products held', hint: 'Between 1 and 6 products', min: 1, max: 6, step: 1 },
+  { key: 'Months_Inactive_12_mon', label: 'Months inactive (last 12 months)', hint: 'Months with no card activity', min: 0, max: 12, step: 1 },
+  { key: 'Contacts_Count_12_mon', label: 'Bank contacts (last 12 months)', hint: 'Calls or support contacts', min: 0, max: 12, step: 1 },
 ];
 
 const FEATURE_LABELS = {
@@ -17,628 +17,501 @@ const FEATURE_LABELS = {
   Gender: 'Gender',
   Dependent_count: 'Dependents',
   Education_Level: 'Education',
-  Marital_Status: 'Marital Status',
-  Income_Category: 'Income Band',
-  Card_Category: 'Card Tier',
-  Months_on_book: 'Tenure (mo)',
-  Total_Relationship_Count: 'Products Held',
-  Months_Inactive_12_mon: 'Inactive Months',
-  Contacts_Count_12_mon: 'Service Contacts',
-  Credit_Limit: 'Credit Limit',
-  Total_Revolving_Bal: 'Revolving Balance',
-  Total_Amt_Chng_Q4_Q1: 'Q4/Q1 Spend Ratio',
-  Total_Trans_Amt: 'Annual Spend',
-  Total_Trans_Ct: 'Transactions / Yr',
-  Total_Ct_Chng_Q4_Q1: 'Q4/Q1 Tx Ratio',
-  Avg_Utilization_Ratio: 'Utilization Ratio',
+  Marital_Status: 'Marital status',
+  Income_Category: 'Income category',
+  Card_Category: 'Card category',
+  Months_on_book: 'Months on book',
+  Total_Relationship_Count: 'Bank products held',
+  Months_Inactive_12_mon: 'Months inactive',
+  Contacts_Count_12_mon: 'Bank contacts',
+  Credit_Limit: 'Credit limit',
+  Total_Revolving_Bal: 'Revolving balance',
+  Total_Amt_Chng_Q4_Q1: 'Q4/Q1 spend ratio',
+  Total_Trans_Amt: 'Total spend',
+  Total_Trans_Ct: 'Transactions',
+  Total_Ct_Chng_Q4_Q1: 'Q4/Q1 transaction ratio',
+  Avg_Utilization_Ratio: 'Utilization ratio',
 };
 
-const API_CONFIGURED = Boolean((import.meta.env.VITE_API_URL || '').trim());
+const PRESET_NAMES = {
+  loyal: 'Customer 1 — Loyal',
+  high_risk_tp: 'Customer 2 — High Risk',
+  borderline: 'Customer 3 — Borderline',
+  missed_fn: 'Customer 4 — Active Churner',
+};
 
 export default function App() {
-  const [tab, setTab] = useState('simulator');
+  const [view, setView] = useState('predict');
   const [modelData, setModelData] = useState(null);
   const [metricsData, setMetricsData] = useState(null);
-  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
 
-  const [activePreset, setActivePreset] = useState('high_risk_tp');
+  const [selectedPreset, setSelectedPreset] = useState(null);
   const [customer, setCustomer] = useState(null);
-  const [showMore, setShowMore] = useState(false);
-
+  const [showExtra, setShowExtra] = useState(false);
   const [threshold, setThreshold] = useState(0.21);
-  const [vSaved, setVSaved] = useState(200);
-  const [cOffer, setCOffer] = useState(20);
-  const [rPersuasion, setRPersuasion] = useState(0.4);
 
-  const [remoteResult, setRemoteResult] = useState(null);
+  const [result, setResult] = useState(null);
+  const [predicting, setPredicting] = useState(false);
 
   useEffect(() => {
     Promise.all([
       fetch('/model_trees.json').then((r) => {
-        if (!r.ok) throw new Error('Failed to load model_trees.json');
+        if (!r.ok) throw new Error('Could not load model_trees.json');
         return r.json();
       }),
       fetch('/metrics.json').then((r) => {
-        if (!r.ok) throw new Error('Failed to load metrics.json');
+        if (!r.ok) throw new Error('Could not load metrics.json');
         return r.json();
       }),
     ])
       .then(([m, met]) => {
         setModelData(m);
         setMetricsData(met);
-        const initial = m.presets.find((p) => p.id === 'high_risk_tp') || m.presets[0];
-        setActivePreset(initial.id);
-        setCustomer({ ...initial.features });
+        const first = m.presets[0];
+        setSelectedPreset(first.id);
+        setCustomer({ ...first.features });
         setThreshold(m.t_star ?? 0.21);
       })
-      .catch((err) => setLoadError(err.message));
+      .catch((err) => setError(err.message));
   }, []);
 
-  const localResult = useMemo(() => {
-    if (!modelData || !customer) return null;
-    return predictLocal(customer, modelData, {
-      threshold,
-      v_saved: vSaved,
-      c_offer: cOffer,
-      r_persuasion: rPersuasion,
-    });
-  }, [modelData, customer, threshold, vSaved, cOffer, rPersuasion]);
-
-  // If VITE_API_URL is set, query the Hugging Face Space API with debounced fallback to instant local engine.
-  useEffect(() => {
-    if (!API_CONFIGURED || !modelData || !customer) return undefined;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      predictWithOptionalHF(customer, modelData, {
-        threshold,
-        v_saved: vSaved,
-        c_offer: cOffer,
-        r_persuasion: rPersuasion,
-      }).then((res) => {
-        if (!cancelled) setRemoteResult(res);
-      });
-    }, 220);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [modelData, customer, threshold, vSaved, cOffer, rPersuasion]);
-
-  const result = remoteResult && remoteResult.source === 'Hugging Face API' ? remoteResult : localResult;
-
-  function applyPreset(preset) {
-    setActivePreset(preset.id);
+  function pickPreset(preset) {
+    setSelectedPreset(preset.id);
     setCustomer({ ...preset.features });
+    setResult(null);
   }
 
   function updateField(key, value) {
-    setActivePreset('custom');
+    setSelectedPreset(null);
     setCustomer((prev) => ({ ...prev, [key]: value }));
+    setResult(null);
   }
 
-  if (loadError) {
+  async function handlePredict(e) {
+    e.preventDefault();
+    if (!modelData || !customer) return;
+    setPredicting(true);
+    try {
+      const out = await predictWithOptionalHF(customer, modelData, {
+        threshold,
+        v_saved: 200,
+        c_offer: 20,
+        r_persuasion: 0.4,
+      });
+      setResult(out);
+    } finally {
+      setPredicting(false);
+    }
+  }
+
+  if (error) {
     return (
-      <div className="loading-state">
-        <h2>Could not load model artifacts</h2>
-        <p style={{ color: '#5a6778' }}>{loadError}</p>
+      <div className="page">
+        <p className="text-churn">{error}</p>
       </div>
     );
   }
 
-  if (!modelData || !metricsData || !customer || !result) {
+  if (!modelData || !metricsData || !customer) {
     return (
-      <div className="loading-state">
-        <h2 style={{ color: '#0f2744', marginTop: 0 }}>Loading Credit Card Churn Model…</h2>
-        <p style={{ color: '#5a6778', marginBottom: 0 }}>
-          Initializing 318 XGBoost trees for instant in-browser inference.
-        </p>
+      <div className="page">
+        <p className="loading">Loading model...</p>
       </div>
     );
   }
 
-  const maxAbsShap = Math.max(
-    0.25,
-    ...result.top_drivers.slice(0, 8).map((d) => Math.abs(d.shap))
-  );
-  const probPct = (result.churn_probability * 100).toFixed(1);
-  const isHF = result.source === 'Hugging Face API';
   const testXgb = metricsData.test_models.find((m) => m.model.startsWith('XGBoost'));
+  const maxAbsShap = result
+    ? Math.max(0.25, ...result.top_drivers.slice(0, 6).map((d) => Math.abs(d.shap)))
+    : 1;
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div>
-            <div className="brand-eyebrow">Interactive Risk Analytics Demo</div>
-            <h1 className="brand-title">Credit Card Churn Risk Simulator</h1>
-            <p className="brand-sub">
-              Simplified XGBoost (depth=3, 18 clean features) · Live SHAP driver breakdown · Zero cold-start
-            </p>
-          </div>
-          <div className="top-right">
-            <div className="engine-pill" title="Predictions match Python XGBoost + SHAP to < 5e-6">
-              <span className={`engine-dot ${isHF ? 'hf' : ''}`} />
-              <span>{result.source}</span>
-            </div>
-          </div>
+    <div className="page">
+      <header className="header">
+        <div>
+          <h1 className="site-title">Credit Card Churn Prediction</h1>
+          <p className="site-sub">XGBoost model trained on 10,127 credit card accounts (16.1% churn)</p>
         </div>
-        <nav className="tabs-bar">
+        <nav className="nav">
           <button
-            className={`tab-btn ${tab === 'simulator' ? 'active' : ''}`}
-            onClick={() => setTab('simulator')}
+            type="button"
+            className={`nav-link ${view === 'predict' ? 'active' : ''}`}
+            onClick={() => setView('predict')}
           >
-            Live Churn Simulator
+            Predict
           </button>
           <button
-            className={`tab-btn ${tab === 'benchmarks' ? 'active' : ''}`}
-            onClick={() => setTab('benchmarks')}
+            type="button"
+            className={`nav-link ${view === 'results' ? 'active' : ''}`}
+            onClick={() => setView('results')}
           >
-            Model Benchmarks & Insights
+            Model Results
           </button>
         </nav>
       </header>
 
-      <main className="container">
-        {tab === 'simulator' ? (
-          <>
-            <div className="presets-row">
+      {view === 'predict' ? (
+        <main>
+          <section className="section">
+            <h2 className="section-title">1. Pick one of the four existing customers</h2>
+            <p className="section-note">
+              Selecting a customer fills in their details from the test set. You can edit any value below.
+            </p>
+            <div className="preset-list">
               {modelData.presets.map((p) => (
                 <button
                   key={p.id}
-                  className={`preset-btn ${activePreset === p.id ? 'active' : ''}`}
-                  onClick={() => applyPreset(p)}
+                  type="button"
+                  className={`preset-row ${selectedPreset === p.id ? 'selected' : ''}`}
+                  onClick={() => pickPreset(p)}
                 >
-                  <div className="preset-head">
-                    <span className="preset-label">{p.label}</span>
-                    <span className={`preset-tag ${p.actual === 'Churned' ? 'churn' : 'retain'}`}>
-                      {p.actual}
-                    </span>
-                  </div>
-                  <div className="preset-sub">{p.subtitle}</div>
+                  <span className="preset-main">
+                    {PRESET_NAMES[p.id] || p.label}
+                    <span className="preset-meta">{p.subtitle}</span>
+                  </span>
+                  <span className={`preset-actual ${p.actual === 'Churned' ? 'text-churn' : 'text-retained'}`}>
+                    Actual: {p.actual === 'Churned' ? 'Churn' : 'Retained'}
+                  </span>
                 </button>
               ))}
             </div>
+          </section>
 
-            <div className="sim-grid">
-              {/* LEFT: Customer Controls */}
-              <div className="card">
-                <h2 className="card-title">Customer Profile Controls</h2>
-                <p className="card-sub">
-                  Adjust the 8 behavioral drivers below to watch churn risk, SHAP bars, and retention actions update live.
-                </p>
+          <section className="section">
+            <h2 className="section-title">2. Customer features</h2>
+            <p className="section-note">
+              Adjust any input below, then press Predict.
+            </p>
 
-                <div className="sliders-grid">
-                  {CORE_SLIDERS.map((s) => (
-                    <div className="field" key={s.key}>
-                      <div className="field-top">
-                        <label className="field-label" htmlFor={s.key}>
-                          {s.label}
-                        </label>
-                        <span className="field-value">{s.fmt(customer[s.key])}</span>
-                      </div>
-                      <input
-                        id={s.key}
-                        type="range"
-                        min={s.min}
-                        max={s.max}
-                        step={s.step}
-                        value={customer[s.key]}
-                        onChange={(e) => updateField(s.key, Number(e.target.value))}
-                      />
+            <form onSubmit={handlePredict}>
+              <div className="form-grid">
+                {CORE_FIELDS.map((f) => (
+                  <div className="field" key={f.key}>
+                    <label htmlFor={f.key}>{f.label}</label>
+                    <input
+                      id={f.key}
+                      type="number"
+                      min={f.min}
+                      max={f.max}
+                      step={f.step}
+                      value={customer[f.key]}
+                      onChange={(e) => updateField(f.key, Number(e.target.value))}
+                      required
+                    />
+                    <span className="field-hint">{f.hint}</span>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="toggle-btn"
+                onClick={() => setShowExtra((prev) => !prev)}
+              >
+                {showExtra ? '− Hide 10 additional fields' : '+ Show 10 more fields (age, credit limit, demographics)'}
+              </button>
+
+              {showExtra && (
+                <div className="extra-grid">
+                  <div className="field">
+                    <label htmlFor="Customer_Age">Age</label>
+                    <input
+                      id="Customer_Age"
+                      type="number"
+                      min={18}
+                      max={95}
+                      value={customer.Customer_Age}
+                      onChange={(e) => updateField('Customer_Age', Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="Months_on_book">Months on book</label>
+                    <input
+                      id="Months_on_book"
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={customer.Months_on_book}
+                      onChange={(e) => updateField('Months_on_book', Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="Dependent_count">Dependents</label>
+                    <input
+                      id="Dependent_count"
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={customer.Dependent_count}
+                      onChange={(e) => updateField('Dependent_count', Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="Credit_Limit">Credit limit ($)</label>
+                    <input
+                      id="Credit_Limit"
+                      type="number"
+                      min={1000}
+                      max={40000}
+                      step={100}
+                      value={customer.Credit_Limit}
+                      onChange={(e) => updateField('Credit_Limit', Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="Avg_Utilization_Ratio">Utilization ratio (0 to 1)</label>
+                    <input
+                      id="Avg_Utilization_Ratio"
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={customer.Avg_Utilization_Ratio}
+                      onChange={(e) => updateField('Avg_Utilization_Ratio', Number(e.target.value))}
+                    />
+                  </div>
+                  {modelData.categorical_cols.map((cat) => (
+                    <div className="field" key={cat}>
+                      <label htmlFor={cat}>{FEATURE_LABELS[cat] || cat}</label>
+                      <select
+                        id={cat}
+                        value={customer[cat]}
+                        onChange={(e) => updateField(cat, e.target.value)}
+                      >
+                        {modelData.categories[cat].map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   ))}
                 </div>
+              )}
 
-                <button
-                  className="drawer-toggle"
-                  onClick={() => setShowMore((prev) => !prev)}
-                  type="button"
-                >
-                  <span>Demographics & Credit Profile (10 more features)</span>
-                  <span>{showMore ? 'Hide ▲' : 'Show ▼'}</span>
+              <div className="predict-row">
+                <button type="submit" className="predict-btn" disabled={predicting}>
+                  {predicting ? 'Predicting...' : 'Predict'}
                 </button>
-
-                {showMore && (
-                  <div className="drawer-body">
-                    <div className="field">
-                      <label className="field-label">Age</label>
-                      <input
-                        type="number"
-                        min={18}
-                        max={95}
-                        value={customer.Customer_Age}
-                        onChange={(e) => updateField('Customer_Age', Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Tenure (Months on Book)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={120}
-                        value={customer.Months_on_book}
-                        onChange={(e) => updateField('Months_on_book', Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Dependents</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={10}
-                        value={customer.Dependent_count}
-                        onChange={(e) => updateField('Dependent_count', Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Credit Limit ($)</label>
-                      <input
-                        type="number"
-                        min={1000}
-                        max={40000}
-                        step={100}
-                        value={customer.Credit_Limit}
-                        onChange={(e) => updateField('Credit_Limit', Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Avg Utilization Ratio (0–1)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={customer.Avg_Utilization_Ratio}
-                        onChange={(e) => updateField('Avg_Utilization_Ratio', Number(e.target.value))}
-                      />
-                    </div>
-                    {modelData.categorical_cols.map((cat) => (
-                      <div className="field" key={cat}>
-                        <label className="field-label">{FEATURE_LABELS[cat] || cat}</label>
-                        <select
-                          value={customer[cat]}
-                          onChange={(e) => updateField(cat, e.target.value)}
-                        >
-                          {modelData.categories[cat].map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <label className="cutoff-inline" htmlFor="cutoff">
+                  Cutoff:
+                  <input
+                    id="cutoff"
+                    type="number"
+                    min={0.05}
+                    max={0.95}
+                    step={0.01}
+                    value={threshold}
+                    onChange={(e) => {
+                      setThreshold(Math.min(0.95, Math.max(0.05, Number(e.target.value) || 0.21)));
+                      setResult(null);
+                    }}
+                  />
+                </label>
               </div>
+            </form>
+          </section>
 
-              {/* RIGHT: Live Prediction, SHAP & Actions */}
-              <div className="stack">
-                <div className="card">
-                  <div className="score-hero">
-                    <div className={`prob-box ${result.flagged ? 'high' : 'low'}`}>
-                      <div className="prob-num">{probPct}%</div>
-                      <div className="prob-caption">Churn Risk</div>
-                    </div>
-                    <div>
-                      <div className={`decision-badge ${result.flagged ? 'flag' : 'safe'}`}>
-                        {result.flagged ? '● Flag for Retention Offer' : '● Low Risk — No Offer Needed'}
-                      </div>
-                      <p className="decision-desc">
-                        {result.flagged
-                          ? `Predicted risk (${probPct}%) meets or exceeds your active threshold (${(threshold * 100).toFixed(0)}%). Sending a targeted $${cOffer} offer is recommended.`
-                          : `Predicted risk (${probPct}%) sits below your active threshold (${(threshold * 100).toFixed(0)}%). Hold offer budget for higher-risk accounts.`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="gauge-wrap">
-                    <div
-                      className="gauge-threshold-label"
-                      style={{ left: `${Math.min(96, Math.max(4, threshold * 100))}%` }}
-                    >
-                      t = {threshold.toFixed(2)}
-                    </div>
-                    <div
-                      className="gauge-threshold"
-                      style={{ left: `${threshold * 100}%` }}
-                    />
-                    <div
-                      className="gauge-marker"
-                      style={{ left: `${Math.min(100, Math.max(0, result.churn_probability * 100))}%` }}
-                    />
-                  </div>
-                  <div className="gauge-ticks">
-                    <span>0%</span>
-                    <span>25%</span>
-                    <span>50%</span>
-                    <span>75%</span>
-                    <span>100%</span>
-                  </div>
-
-                  <div className="mini-metrics">
-                    <div className="mini-stat">
-                      <div className="mini-stat-label">Active Cutoff</div>
-                      <div className="mini-stat-val">{threshold.toFixed(2)}</div>
-                    </div>
-                    <div className="mini-stat">
-                      <div className="mini-stat-label">Expected Net Value</div>
-                      <div className={`mini-stat-val ${result.expected_net_value >= 0 ? 'pos' : 'neg'}`}>
-                        {result.expected_net_value >= 0 ? '+' : '-'}${Math.abs(result.expected_net_value).toFixed(2)}
-                      </div>
-                    </div>
-                    <div className="mini-stat">
-                      <div className="mini-stat-label">Portfolio Base Rate</div>
-                      <div className="mini-stat-val">{metricsData.dataset.churn_pct}%</div>
-                    </div>
-                  </div>
-
-                  <div className="econ-row">
-                    <div className="field">
-                      <label className="field-label">Threshold t*</label>
-                      <input
-                        type="number"
-                        min={0.05}
-                        max={0.95}
-                        step={0.01}
-                        value={threshold}
-                        onChange={(e) => setThreshold(Math.min(0.95, Math.max(0.05, Number(e.target.value) || 0.21)))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Save Value V ($)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={10}
-                        value={vSaved}
-                        onChange={(e) => setVSaved(Math.max(0, Number(e.target.value) || 0))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Offer Cost C ($)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={5}
-                        value={cOffer}
-                        onChange={(e) => setCOffer(Math.max(0, Number(e.target.value) || 0))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label">Persuasion r</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={rPersuasion}
-                        onChange={(e) => setRPersuasion(Math.min(1, Math.max(0, Number(e.target.value) || 0)))}
-                      />
-                    </div>
-                  </div>
-                  <p className="econ-note">
-                    Formula: Expected Net Value = p × r × V − C (illustrative assumptions, not real bank financials). Default t* = 0.21 was chosen on the Validation set.
-                  </p>
-                </div>
-
-                <div className="card">
-                  <h2 className="card-title">Why This Score? (Live SHAP Drivers)</h2>
-                  <p className="card-sub">
-                    Exact contribution of each original feature (one-hot columns grouped together).
-                  </p>
-                  <div className="shap-legend">
-                    <span>
-                      <span className="legend-dot" style={{ background: '#d1495b' }} />
-                      Pushes risk UP
-                    </span>
-                    <span>
-                      <span className="legend-dot" style={{ background: '#2a6f97' }} />
-                      Pushes risk DOWN
-                    </span>
-                  </div>
-                  <div className="shap-list">
-                    {result.top_drivers.slice(0, 8).map((d) => {
-                      const pct = Math.min(50, (Math.abs(d.shap) / maxAbsShap) * 48);
-                      const isPos = d.shap >= 0;
-                      return (
-                        <div className="shap-row" key={d.feature}>
-                          <div className="shap-name" title={`${d.feature} = ${d.value}`}>
-                            {FEATURE_LABELS[d.feature] || d.feature}{' '}
-                            <span className="shap-val-sub">({d.value})</span>
-                          </div>
-                          <div className="shap-track">
-                            <div className="shap-center" />
-                            <div
-                              className={`shap-bar ${isPos ? 'pos' : 'neg'}`}
-                              style={{
-                                left: isPos ? '50%' : `${50 - pct}%`,
-                                width: `${pct}%`,
-                              }}
-                            />
-                          </div>
-                          <div className={`shap-num ${isPos ? 'pos' : 'neg'}`}>
-                            {isPos ? '+' : ''}
-                            {d.shap.toFixed(2)}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="card">
-                  <h2 className="card-title">Plain-English Retention Actions</h2>
-                  <p className="card-sub">Top risk-increasing drivers mapped to suggested outreach.</p>
-                  {result.actions.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: 13, color: '#1b8a70', fontWeight: 600 }}>
-                      No major upward risk drivers detected — standard loyalty engagement is sufficient.
-                    </p>
-                  ) : (
-                    <div className="action-list">
-                      {result.actions.map((a) => (
-                        <div className="action-item" key={a.feature}>
-                          <div className="action-head">
-                            <span>
-                              {FEATURE_LABELS[a.feature] || a.feature} = {a.value}
-                            </span>
-                            <span style={{ color: '#d1495b' }}>+{a.shap.toFixed(2)}</span>
-                          </div>
-                          <div className="action-reason">{a.reason}</div>
-                          <div className="action-text">→ {a.action}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="kpi-grid">
-              <div className="kpi-card">
-                <div className="kpi-label">Test PR-AUC</div>
-                <div className="kpi-value">{testXgb.pr_auc.toFixed(4)}</div>
-                <div className="kpi-sub">vs. 0.7086 Logistic Regression</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Test ROC-AUC</div>
-                <div className="kpi-value">{testXgb.roc_auc.toFixed(4)}</div>
-                <div className="kpi-sub">1,520 untouched test accounts</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Test Precision (t=0.50)</div>
-                <div className="kpi-value">{(testXgb.precision * 100).toFixed(1)}%</div>
-                <div className="kpi-sub">Only 4 false positives / 1,276 stayers</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Test Recall (t*={metricsData.val_t_star.toFixed(2)})</div>
-                <div className="kpi-value">
-                  {(metricsData.policy_compare[1].recall * 100).toFixed(1)}%
-                </div>
-                <div className="kpi-sub">
-                  +$360 simulated lift vs. t=0.50
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ marginBottom: 20 }}>
-              <h2 className="card-title">Untouched Test Set Model Comparison (threshold = 0.50, raw_18)</h2>
-              <p className="card-sub">
-                All models trained on 7,088 accounts and evaluated once on 1,520 untouched test accounts (244 churners).
+          {result && (
+            <section className="section">
+              <h2 className="section-title">3. Prediction</h2>
+              <p className={`verdict ${result.flagged ? 'text-churn' : 'text-retained'}`}>
+                {result.flagged ? 'Churn' : 'Retained'}
               </p>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Model</th>
-                      <th>PR-AUC</th>
-                      <th>ROC-AUC</th>
-                      <th>Precision</th>
-                      <th>Recall</th>
-                      <th>F1</th>
-                      <th>Accuracy</th>
-                      <th>Brier ↓</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {metricsData.test_models.map((m) => (
-                      <tr key={m.model} className={m.model.startsWith('XGBoost') ? 'highlight' : ''}>
-                        <td>{m.model}</td>
-                        <td>{m.pr_auc.toFixed(4)}</td>
-                        <td>{m.roc_auc.toFixed(4)}</td>
-                        <td>{m.precision.toFixed(4)}</td>
-                        <td>{m.recall.toFixed(4)}</td>
-                        <td>{m.f1.toFixed(4)}</td>
-                        <td>{m.accuracy.toFixed(4)}</td>
-                        <td>{m.brier_score.toFixed(4)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="card">
-              <h2 className="card-title">Business Threshold Comparison (Test Set, V=$200, C=$20, r=0.40)</h2>
-              <p className="card-sub">
-                Threshold t* = {metricsData.val_t_star.toFixed(2)} was chosen strictly on Validation (Net Gain = $
-                {metricsData.val_net_gain.toLocaleString()}) and applied once to Test.
+              <p className="result-meta">
+                Estimated chance of churn: <strong>{(result.churn_probability * 100).toFixed(1)}%</strong>{' '}
+                (cutoff: {(result.threshold * 100).toFixed(0)}%)
               </p>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Policy</th>
-                      <th>Threshold</th>
-                      <th>Flagged</th>
-                      <th>% Base</th>
-                      <th>TP</th>
-                      <th>FP</th>
-                      <th>FN</th>
-                      <th>Precision</th>
-                      <th>Recall</th>
-                      <th>Test Net Gain</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {metricsData.policy_compare.map((row) => (
-                      <tr key={row.policy} className={row.threshold < 0.5 ? 'highlight' : ''}>
-                        <td>{row.policy}</td>
-                        <td>{row.threshold.toFixed(2)}</td>
-                        <td>{row.flagged}</td>
-                        <td>{row.pct_contacted.toFixed(2)}%</td>
-                        <td>{row.tp}</td>
-                        <td>{row.fp}</td>
-                        <td>{row.fn}</td>
-                        <td>{row.precision.toFixed(4)}</td>
-                        <td>{row.recall.toFixed(4)}</td>
-                        <td>${row.net_gain_test.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                      </tr>
+              <p className="result-note">
+                {result.flagged
+                  ? 'Above the cutoff — send a retention offer.'
+                  : 'Below the cutoff — no retention offer needed.'}
+              </p>
+
+              <h3 className="subhead">Top factors behind this prediction</h3>
+              <p className="section-note" style={{ marginBottom: 12 }}>
+                <span className="text-churn">Red</span> pushes toward Churn.{' '}
+                <span className="text-retained">Green</span> pushes toward Retained.
+              </p>
+              <div className="factor-list">
+                {result.top_drivers.slice(0, 6).map((d) => {
+                  const isChurn = d.shap >= 0;
+                  const pct = Math.min(50, (Math.abs(d.shap) / maxAbsShap) * 48);
+                  return (
+                    <div className="factor-row" key={d.feature}>
+                      <div className="factor-name" title={`${d.feature} = ${d.value}`}>
+                        {FEATURE_LABELS[d.feature] || d.feature}{' '}
+                        <span className="factor-val">({d.value})</span>
+                      </div>
+                      <div className="factor-track">
+                        <div className="factor-center" />
+                        <div
+                          className={`factor-bar ${isChurn ? 'churn' : 'retained'}`}
+                          style={{
+                            left: isChurn ? '50%' : `${50 - pct}%`,
+                            width: `${pct}%`,
+                          }}
+                        />
+                      </div>
+                      <div className={`factor-num ${isChurn ? 'text-churn' : 'text-retained'}`}>
+                        {isChurn ? '+' : ''}
+                        {d.shap.toFixed(2)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {result.actions.length > 0 && (
+                <>
+                  <h3 className="subhead">Suggested next step</h3>
+                  <ul className="plain-list">
+                    {result.actions.map((a) => (
+                      <li key={a.feature}>
+                        {FEATURE_LABELS[a.feature] || a.feature} ({a.value}): {a.action}
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                  </ul>
+                </>
+              )}
 
-            <div className="charts-grid">
-              <div className="card">
-                <h2 className="card-title">ROC & Precision-Recall Curves</h2>
-                <p className="card-sub">Untouched Test set — PR-AUC isolates minority churners.</p>
-                <img className="chart-img" src="/figures/05_roc_and_pr_curves.png" alt="ROC and PR Curves" />
+              <p className="source-note">Source: {result.source} ({result.model})</p>
+            </section>
+          )}
+        </main>
+      ) : (
+        <main>
+          <section className="section">
+            <h2 className="section-title">Test set summary (1,520 untouched accounts)</h2>
+            <p className="section-note">XGBoost (depth=3, 18 features) evaluated once on the held-out test set.</p>
+            <div className="summary-strip">
+              <div>
+                <div className="summary-num">{testXgb.pr_auc.toFixed(4)}</div>
+                <div className="summary-label">Test PR-AUC</div>
               </div>
-              <div className="card">
-                <h2 className="card-title">Probability Reliability Curves</h2>
-                <p className="card-sub">Unweighted XGBoost beats scale_pos_weight on calibration.</p>
-                <img className="chart-img" src="/figures/04_calibration_curve.png" alt="Calibration Curve" />
+              <div>
+                <div className="summary-num">{testXgb.roc_auc.toFixed(4)}</div>
+                <div className="summary-label">Test ROC-AUC</div>
               </div>
-              <div className="card">
-                <h2 className="card-title">Validation Net Gain vs. Threshold</h2>
-                <p className="card-sub">Sensitivity check across persuasion rates r ∈ &#123;0.25, 0.40, 0.60&#125;.</p>
-                <img className="chart-img" src="/figures/06_threshold_net_gain.png" alt="Threshold Net Gain" />
+              <div>
+                <div className="summary-num">{(testXgb.precision * 100).toFixed(1)}%</div>
+                <div className="summary-label">Precision (t=0.50)</div>
               </div>
-              <div className="card">
-                <h2 className="card-title">Global SHAP Beeswarm</h2>
-                <p className="card-sub">Top 15 drivers across all 1,520 test accounts.</p>
-                <img className="chart-img" src="/figures/07_shap_beeswarm.png" alt="SHAP Beeswarm" />
+              <div>
+                <div className="summary-num">{(metricsData.policy_compare[1].recall * 100).toFixed(1)}%</div>
+                <div className="summary-label">Recall (t*={metricsData.val_t_star.toFixed(2)})</div>
               </div>
             </div>
+          </section>
 
-            <div className="caveat-box">
-              <strong>Important Limitations:</strong> (1) <code>BankChurners.csv</code> is a static 12-month snapshot, not a multi-month panel—a real production banking deployment must separate feature window <em>t</em> from future churn window <em>t+1..t+3</em>. (2) Dollar figures (<code>V=$200</code>, <code>C=$20</code>, <code>r=0.40</code>) are illustrative assumptions used to demonstrate threshold optimization, not real bank financials.
+          <section className="section">
+            <h2 className="section-title">Model comparison (test set, cutoff 0.50)</h2>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>PR-AUC</th>
+                    <th>ROC-AUC</th>
+                    <th>Precision</th>
+                    <th>Recall</th>
+                    <th>F1</th>
+                    <th>Brier</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {metricsData.test_models.map((m) => (
+                    <tr key={m.model} className={m.model.startsWith('XGBoost') ? 'strong' : ''}>
+                      <td>{m.model}</td>
+                      <td>{m.pr_auc.toFixed(4)}</td>
+                      <td>{m.roc_auc.toFixed(4)}</td>
+                      <td>{m.precision.toFixed(4)}</td>
+                      <td>{m.recall.toFixed(4)}</td>
+                      <td>{m.f1.toFixed(4)}</td>
+                      <td>{m.brier_score.toFixed(4)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </>
-        )}
-      </main>
+          </section>
+
+          <section className="section">
+            <h2 className="section-title">Cutoff comparison (test set, V=$200, C=$20, r=0.40)</h2>
+            <p className="section-note">
+              Cutoff {metricsData.val_t_star.toFixed(2)} was picked on validation data and applied once to test.
+            </p>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Policy</th>
+                    <th>Cutoff</th>
+                    <th>Flagged</th>
+                    <th>TP</th>
+                    <th>FP</th>
+                    <th>FN</th>
+                    <th>Recall</th>
+                    <th>Net gain</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {metricsData.policy_compare.map((r) => (
+                    <tr key={r.policy} className={r.threshold < 0.5 ? 'strong' : ''}>
+                      <td>{r.policy}</td>
+                      <td>{r.threshold.toFixed(2)}</td>
+                      <td>{r.flagged}</td>
+                      <td>{r.tp}</td>
+                      <td>{r.fp}</td>
+                      <td>{r.fn}</td>
+                      <td>{r.recall.toFixed(4)}</td>
+                      <td>${r.net_gain_test.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="section">
+            <h2 className="section-title">Charts</h2>
+            <div className="chart-block">
+              <p className="chart-caption">ROC and Precision-Recall curves (test set)</p>
+              <img className="chart-img" src="/figures/05_roc_and_pr_curves.png" alt="ROC and PR Curves" />
+            </div>
+            <div className="chart-block">
+              <p className="chart-caption">Probability reliability (validation set)</p>
+              <img className="chart-img" src="/figures/04_calibration_curve.png" alt="Probability reliability" />
+            </div>
+            <div className="chart-block">
+              <p className="chart-caption">Net gain vs cutoff (validation set)</p>
+              <img className="chart-img" src="/figures/06_threshold_net_gain.png" alt="Net gain vs cutoff" />
+            </div>
+            <div className="chart-block">
+              <p className="chart-caption">SHAP feature importance (test set)</p>
+              <img className="chart-img" src="/figures/07_shap_beeswarm.png" alt="SHAP beeswarm" />
+            </div>
+          </section>
+
+          <section className="section">
+            <h2 className="section-title">Notes</h2>
+            <ul className="plain-list">
+              <li>BankChurners.csv is a static 12-month snapshot, not a multi-month panel.</li>
+              <li>Dollar values (V=$200, C=$20, r=0.40) are illustrative assumptions, not real bank financials.</li>
+            </ul>
+          </section>
+        </main>
+      )}
 
       <footer className="footer">
-        <span>Dataset: Kaggle BankChurners (10,127 accounts, 16.07% churn) · Exact XGBoost + TreeSHAP</span>
+        <span>Data: Kaggle BankChurners (10,127 accounts)</span>
         <a
           href="https://github.com/rsinghsssd-byte/credit-card-churn-prediction"
           target="_blank"
           rel="noreferrer"
         >
-          View Code & Notebook on GitHub →
+          GitHub repository
         </a>
       </footer>
     </div>
