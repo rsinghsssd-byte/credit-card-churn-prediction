@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PipelineView from './PipelineView.jsx';
 import { predictWithOptionalHF } from './xgbEngine.js';
 
 const CORE_FIELDS = [
@@ -143,6 +144,13 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`nav-link ${view === 'pipeline' ? 'active' : ''}`}
+            onClick={() => setView('pipeline')}
+          >
+            Pipeline
+          </button>
+          <button
+            type="button"
             className={`nav-link ${view === 'results' ? 'active' : ''}`}
             onClick={() => setView('results')}
           >
@@ -151,7 +159,9 @@ export default function App() {
         </nav>
       </header>
 
-      {view === 'predict' ? (
+      {view === 'pipeline' ? (
+        <PipelineView />
+      ) : view === 'predict' ? (
         <main>
           <section className="section">
             <h2 className="section-title">1. Pick one of the four existing customers</h2>

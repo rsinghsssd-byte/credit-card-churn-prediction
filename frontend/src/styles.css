@@ -458,6 +458,62 @@ tr.strong td {
   display: block;
 }
 
+.chart-img.narrow {
+  max-width: 560px;
+}
+
+.step-num {
+  color: var(--muted);
+  font-weight: 500;
+  margin-right: 4px;
+}
+
+.body-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: 12.5px;
+}
+
+.toc a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.toc a:hover {
+  color: var(--text);
+}
+
+.summary-strip.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wrap-cell {
+  white-space: normal;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  background: #f3f4f6;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
 .footer {
   margin-top: 40px;
   padding-top: 16px;
