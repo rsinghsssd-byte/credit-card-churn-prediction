@@ -4,10 +4,10 @@ import { predictWithOptionalHF } from './xgbEngine.js';
 
 const CORE_FIELDS = [
   { key: 'Total_Trans_Ct', label: 'Transactions (last 12 months)', hint: 'Number of card purchases', min: 0, max: 200, step: 1 },
-  { key: 'Total_Trans_Amt', label: 'Total spend ($)', hint: 'Annual spend in dollars', min: 0, max: 25000, step: 1 },
-  { key: 'Total_Revolving_Bal', label: 'Revolving balance ($)', hint: 'Unpaid balance carried month to month', min: 0, max: 3000, step: 1 },
-  { key: 'Total_Ct_Chng_Q4_Q1', label: 'Q4 vs Q1 transaction ratio', hint: 'Below 1 means fewer swipes late in the year', min: 0, max: 4, step: 0.01 },
-  { key: 'Total_Amt_Chng_Q4_Q1', label: 'Q4 vs Q1 spend ratio', hint: 'Below 1 means lower spend late in the year', min: 0, max: 4, step: 0.01 },
+  { key: 'Total_Trans_Amt', label: 'Total spend ($)', hint: 'Annual spend in dollars', min: 0, max: 25000, step: 'any' },
+  { key: 'Total_Revolving_Bal', label: 'Revolving balance ($)', hint: 'Unpaid balance carried month to month', min: 0, max: 3000, step: 'any' },
+  { key: 'Total_Ct_Chng_Q4_Q1', label: 'Q4 vs Q1 transaction ratio', hint: 'Below 1 means fewer swipes late in the year', min: 0, max: 4, step: 'any' },
+  { key: 'Total_Amt_Chng_Q4_Q1', label: 'Q4 vs Q1 spend ratio', hint: 'Below 1 means lower spend late in the year', min: 0, max: 4, step: 'any' },
   { key: 'Total_Relationship_Count', label: 'Bank products held', hint: 'Between 1 and 6 products', min: 1, max: 6, step: 1 },
   { key: 'Months_Inactive_12_mon', label: 'Months inactive (last 12 months)', hint: 'Months with no card activity', min: 0, max: 12, step: 1 },
   { key: 'Contacts_Count_12_mon', label: 'Bank contacts (last 12 months)', hint: 'Calls or support contacts', min: 0, max: 12, step: 1 },
@@ -264,7 +264,7 @@ export default function App() {
                       type="number"
                       min={1000}
                       max={40000}
-                      step={100}
+                      step="any"
                       value={customer.Credit_Limit}
                       onChange={(e) => updateField('Credit_Limit', Number(e.target.value))}
                     />
@@ -276,7 +276,7 @@ export default function App() {
                       type="number"
                       min={0}
                       max={1}
-                      step={0.01}
+                      step="any"
                       value={customer.Avg_Utilization_Ratio}
                       onChange={(e) => updateField('Avg_Utilization_Ratio', Number(e.target.value))}
                     />
@@ -311,7 +311,7 @@ export default function App() {
                     type="number"
                     min={0.05}
                     max={0.95}
-                    step={0.01}
+                    step="any"
                     value={threshold}
                     onChange={(e) => {
                       setThreshold(Math.min(0.95, Math.max(0.05, Number(e.target.value) || 0.21)));
